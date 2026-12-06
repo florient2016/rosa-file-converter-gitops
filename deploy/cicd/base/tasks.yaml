@@ -1,0 +1,170 @@
+# Small tasks written for this lab. git-clone and buildah come from the
+# catalog shipped with OpenShift Pipelines (cluster resolver, see pipeline.yaml).
+apiVersion: tekton.dev/v1
+kind: Task
+metadata:
+  name: unit-tests
+spec:
+  description: Lint and unit tests of the application (no AWS needed).
+  workspaces:
+    - name: source
+  steps:
+    - name: pytest
+      image: docker.io/library/python:3.11-slim-bookworm
+      workingDir: $(workspaces.source.path)/app
+      env:
+        - name: HOME
+          value: /tmp
+      script: |
+        #!/usr/bin/env bash
+        set -euo pipefail
+        python -m venv /tmp/venv
+        /tmp/venv/bin/pip install --quiet --no-cache-dir -r requirements-dev.txt
+        /tmp/venv/bin/ruff check --no-cache .
+        /tmp/venv/bin/pytest -q -p no:cacheprovider tests
+---
+apiVersion: tekton.dev/v1
+kind: Task
+metadata:
+  name: ecr-prepare
+spec:
+  description: |
+    Computes the image tag from the commit, logs in to ECR (token valid 12 h,
+    written as a Docker config.json for buildah) and tells whether the tag
+    already exists (ECR tags are immutable: same commit = no rebuild).
+  params:
+    - name: repository-url
+      type: string
+    - name: commit
+      type: string
+  results:
+    - name: tag
+    - name: exists
+  workspaces:
+    - name: dockerconfig
+  steps:
+    - name: login
+      image: public.ecr.aws/aws-cli/aws-cli:latest
+      env:
+        - name: HOME
+          value: /tmp
+      script: |
+        #!/usr/bin/env bash
+        set -euo pipefail
+        repo_url="$(params.repository-url)"
+        registry="${repo_url%%/*}"
+        repo_name="${repo_url#*/}"
+        tag="git-$(echo "$(params.commit)" | cut -c1-7)"
+        printf '%s' "${tag}" > "$(results.tag.path)"
+
+        token="$(aws ecr get-login-password)"
+        auth="$(printf 'AWS:%s' "${token}" | base64 -w0)"
+        printf '{"auths":{"%s":{"auth":"%s"}}}' "${registry}" "${auth}" > "$(workspaces.dockerconfig.path)/config.json"
+        echo "ECR login OK for ${registry} (identity: $(aws sts get-caller-identity --query Arn --output text))"
+
+        if aws ecr describe-images --repository-name "${repo_name}" --image-ids imageTag="${tag}" >/dev/null 2>&1; then
+          echo "image ${repo_url}:${tag} already in ECR: the build is skipped"
+          printf 'true' > "$(results.exists.path)"
+        else
+          printf 'false' > "$(results.exists.path)"
+        fi
+---
+apiVersion: tekton.dev/v1
+kind: Task
+metadata:
+  name: ecr-scan-gate
+spec:
+  description: |
+    Waits for the ECR scan of the pushed image and fails if it found more
+    CRITICAL vulnerabilities than allowed. The image stays in the dev
+    repository but is never deployed (Git is not updated).
+  params:
+    - name: repository-url
+      type: string
+    - name: tag
+      type: string
+    - name: max-critical
+      type: string
+      default: "0"
+  steps:
+    - name: scan
+      image: public.ecr.aws/aws-cli/aws-cli:latest
+      env:
+        - name: HOME
+          value: /tmp
+      script: |
+        #!/usr/bin/env bash
+        set -euo pipefail
+        repo_name="$(params.repository-url)"; repo_name="${repo_name#*/}"
+        id="imageTag=$(params.tag)"
+        echo "waiting for the scan of ${repo_name}:$(params.tag)"
+        aws ecr wait image-scan-complete --repository-name "${repo_name}" --image-id "${id}"
+        counts="$(aws ecr describe-image-scan-findings --repository-name "${repo_name}" --image-id "${id}" \
+                    --query 'imageScanFindings.findingSeverityCounts' --output json)"
+        echo "findings by severity: ${counts}"
+        critical="$(echo "${counts}" | sed -n 's/.*"CRITICAL": *\([0-9]*\).*/\1/p')"
+        critical="${critical:-0}"
+        if [ "${critical}" -gt "$(params.max-critical)" ]; then
+          echo "FAIL: ${critical} CRITICAL vulnerabilities (allowed: $(params.max-critical))"
+          echo "details: aws ecr describe-image-scan-findings --repository-name ${repo_name} --image-id ${id}"
+          exit 1
+        fi
+        echo "OK: ${critical} CRITICAL vulnerabilities (allowed: $(params.max-critical))"
+---
+apiVersion: tekton.dev/v1
+kind: Task
+metadata:
+  name: update-gitops
+spec:
+  description: |
+    Writes the new image tag in deploy/app/overlays/<env>/kustomization.yaml
+    and pushes the commit. "[skip ci]" in the message stops the EventListener
+    from starting a new build for this commit.
+  params:
+    - name: git-url
+      type: string
+    - name: git-branch
+      type: string
+    - name: overlay
+      type: string
+    - name: tag
+      type: string
+  steps:
+    - name: commit-and-push
+      image: docker.io/alpine/git:2.47.2
+      env:
+        - name: HOME
+          value: /tmp
+        - name: GIT_USER
+          valueFrom:
+            secretKeyRef: { name: git-credentials, key: username }
+        - name: GIT_TOKEN
+          valueFrom:
+            secretKeyRef: { name: git-credentials, key: token }
+      script: |
+        #!/bin/sh
+        set -eu
+        url="$(params.git-url)"
+        auth_url="https://${GIT_USER}:${GIT_TOKEN}@${url#https://}"
+        git config --global user.name "file-converter-ci"
+        git config --global user.email "ci@file-converter.invalid"
+        for attempt in 1 2 3; do
+          rm -rf /tmp/repo
+          git clone --quiet --depth 1 --branch "$(params.git-branch)" "${auth_url}" /tmp/repo
+          cd /tmp/repo
+          file="$(params.overlay)/kustomization.yaml"
+          sed -i "s|newTag: .* # ci:image-tag|newTag: \"$(params.tag)\" # ci:image-tag|" "${file}"
+          if git diff --quiet; then
+            echo "overlay already on $(params.tag), nothing to commit"
+            exit 0
+          fi
+          git commit --quiet -am "$(basename "$(params.overlay)"): file-converter $(params.tag) [skip ci]"
+          if git push --quiet origin "HEAD:$(params.git-branch)"; then
+            echo "pushed: $(params.overlay) -> $(params.tag)"
+            exit 0
+          fi
+          echo "push rejected (someone pushed meanwhile), attempt ${attempt}/3"
+          cd /
+          sleep 5
+        done
+        exit 1

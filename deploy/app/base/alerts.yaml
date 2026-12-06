@@ -1,0 +1,100 @@
+# Alerts evaluated by the user workload monitoring of OpenShift.
+# They appear in the console (Observe > Alerting) of each environment.
+# docs/runbook.md says what to do for each of them.
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: file-converter-alerts
+spec:
+  groups:
+    - name: file-converter.availability
+      rules:
+        - alert: FileConverterWebDown
+          expr: sum(up{job="file-converter-web"}) == 0 or absent(up{job="file-converter-web"})
+          for: 3m
+          labels:
+            severity: critical
+          annotations:
+            summary: No web pod answers in {{ $labels.namespace }}
+            description: The users cannot upload files any more.
+            runbook: docs/runbook.md#fileconverterwebdown
+        - alert: FileConverterWebNotRedundant
+          expr: sum(up{job="file-converter-web"}) < 2
+          for: 15m
+          labels:
+            severity: warning
+          annotations:
+            summary: Only {{ $value }} web pod(s) running
+            description: The loss of one node or one zone would stop the service (expected at least 2 outside dev).
+            runbook: docs/runbook.md#fileconverterwebnotredundant
+        - alert: FileConverterDependencyDown
+          expr: min by (namespace, dependency) (converter_dependency_up) == 0
+          for: 5m
+          labels:
+            severity: critical
+          annotations:
+            summary: "{{ $labels.dependency }} does not answer"
+            description: The web front cannot reach {{ $labels.dependency }} for 5 minutes.
+            runbook: docs/runbook.md#fileconverterdependencydown
+    - name: file-converter.queue
+      rules:
+        - alert: FileConverterQueueBacklog
+          expr: max(converter_queue_messages{queue="main", state="visible"}) > 20
+          for: 10m
+          labels:
+            severity: warning
+          annotations:
+            summary: "{{ $value }} conversions waiting in the queue"
+            description: The workers do not keep up. Check that KEDA scales them and that they are not at their maximum.
+            runbook: docs/runbook.md#fileconverterqueuebacklog
+        - alert: FileConverterDeadLetters
+          expr: max(converter_queue_messages{queue="dlq", state="visible"}) > 0
+          for: 5m
+          labels:
+            severity: warning
+          annotations:
+            summary: "{{ $value }} message(s) in the dead letter queue"
+            description: Conversions failed 3 times in a row (worker crash, S3 or RDS outage).
+            runbook: docs/runbook.md#fileconverterdeadletters
+        - alert: FileConverterWorkersAtMax
+          expr: |
+            kube_horizontalpodautoscaler_status_current_replicas{horizontalpodautoscaler="keda-hpa-file-converter-worker"}
+              >= kube_horizontalpodautoscaler_spec_max_replicas{horizontalpodautoscaler="keda-hpa-file-converter-worker"}
+          for: 15m
+          labels:
+            severity: warning
+          annotations:
+            summary: Workers at their maximum for 15 minutes
+            description: Raise WORKER_REPLICAS_MAX or the size of the node pool.
+            runbook: docs/runbook.md#fileconverterworkersatmax
+    - name: file-converter.quality
+      rules:
+        - alert: FileConverterHighFailureRate
+          expr: |
+            sum(rate(converter_conversions_total{result="failed"}[15m]))
+              / sum(rate(converter_conversions_total[15m])) > 0.2
+          for: 15m
+          labels:
+            severity: warning
+          annotations:
+            summary: More than 20 % of the conversions fail
+            description: "Failure rate {{ $value | humanizePercentage }} over 15 minutes."
+            runbook: docs/runbook.md#fileconverterhighfailurerate
+        - alert: FileConverterSlowConversions
+          expr: |
+            histogram_quantile(0.95, sum by (le) (rate(converter_conversion_seconds_bucket[15m]))) > 60
+          for: 15m
+          labels:
+            severity: warning
+          annotations:
+            summary: "p95 of the conversion time is {{ $value | humanizeDuration }}"
+            runbook: docs/runbook.md#fileconverterslowconversions
+        - alert: FileConverterLongQueueWait
+          expr: |
+            histogram_quantile(0.95, sum by (le) (rate(converter_queue_wait_seconds_bucket[10m]))) > 120
+          for: 10m
+          labels:
+            severity: warning
+          annotations:
+            summary: "Users wait {{ $value | humanizeDuration }} before their conversion starts (p95)"
+            runbook: docs/runbook.md#fileconverterlongqueuewait

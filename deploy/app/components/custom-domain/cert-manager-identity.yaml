@@ -1,0 +1,30 @@
+# cert-manager (cluster-wide operator) asks a token for this service account
+# and assumes the IAM role <env>-edge-cert-manager with it: only this
+# environment's issuer can write the ACME TXT records, only in your zone.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: cert-manager-route53
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: cert-manager-route53-tokenrequest
+rules:
+  - apiGroups: [""]
+    resources: [serviceaccounts/token]
+    resourceNames: [cert-manager-route53]
+    verbs: [create]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: cert-manager-route53-tokenrequest
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: cert-manager-route53-tokenrequest
+subjects:
+  - kind: ServiceAccount
+    name: cert-manager
+    namespace: cert-manager

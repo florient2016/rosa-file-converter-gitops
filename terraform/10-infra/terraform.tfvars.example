@@ -1,0 +1,8 @@
+# Only if you run Terraform by hand. scripts/20-infra.sh <env> generates
+# .generated/<env>/common.tfvars.json and infra.tfvars.json for you.
+environment                = "dev"
+owner                      = "<votre-nom>"
+aws_region                 = "eu-west-3"
+cluster_name               = "my-rosa-hcp"
+cluster_private_subnet_ids = ["subnet-0123456789abcdef0"]
+db_subnet_cidrs            = ["10.0.200.0/24", "10.0.201.0/24"]

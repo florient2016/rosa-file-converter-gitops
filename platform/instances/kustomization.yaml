@@ -1,0 +1,5 @@
+# Applied after the operators are installed (their CRDs must exist).
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - keda-controller.yaml

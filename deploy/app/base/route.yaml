@@ -1,0 +1,21 @@
+# Default address on the *.apps domain of the cluster, always available.
+# With a custom domain (components/custom-domain) an Ingress adds the public
+# name with a Let's Encrypt certificate.
+apiVersion: route.openshift.io/v1
+kind: Route
+metadata:
+  name: file-converter
+  labels:
+    app: file-converter
+  annotations:
+    haproxy.router.openshift.io/timeout: 120s     # uploads of 25 MB on a slow line
+    haproxy.router.openshift.io/balance: roundrobin
+spec:
+  to:
+    kind: Service
+    name: file-converter-web
+  port:
+    targetPort: http
+  tls:
+    termination: edge
+    insecureEdgeTerminationPolicy: Redirect

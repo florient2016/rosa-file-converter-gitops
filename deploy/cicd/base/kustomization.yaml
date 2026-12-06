@@ -1,0 +1,16 @@
+# CI of the application (OpenShift Pipelines = Tekton), only in the
+# environment that builds images (dev): namespace dev-cicd.
+#   GitHub push -> EventListener -> PipelineRun:
+#   clone -> unit tests -> build -> push to ECR -> scan gate -> update Git (overlay dev)
+# Argo CD then deploys the new image in dev.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - rbac.yaml
+  - tasks.yaml
+  - pipeline.yaml
+  - triggers.yaml
+labels:
+  - pairs:
+      app.kubernetes.io/part-of: file-converter
+      app.kubernetes.io/managed-by: argocd

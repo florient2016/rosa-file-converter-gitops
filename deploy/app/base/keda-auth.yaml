@@ -1,0 +1,41 @@
+# KEDA queries the Thanos querier with the token of this service account,
+# which may only read the metrics of its own namespace (role "view").
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: keda-thanos
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: keda-thanos-token
+  annotations:
+    kubernetes.io/service-account.name: keda-thanos
+type: kubernetes.io/service-account-token
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: keda-thanos-view
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: view
+subjects:
+  - kind: ServiceAccount
+    name: keda-thanos
+---
+apiVersion: keda.sh/v1alpha1
+kind: TriggerAuthentication
+metadata:
+  name: keda-thanos
+  annotations:
+    argocd.argoproj.io/sync-options: SkipDryRunOnMissingResource=true
+spec:
+  secretTargetRef:
+    - parameter: bearerToken
+      name: keda-thanos-token
+      key: token
+    - parameter: ca
+      name: keda-thanos-token
+      key: service-ca.crt      # the querier certificate is signed by the OpenShift service CA

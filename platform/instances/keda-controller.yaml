@@ -1,0 +1,12 @@
+# Starts KEDA itself (operator + metrics server + admission webhooks), watching every namespace.
+apiVersion: keda.sh/v1alpha1
+kind: KedaController
+metadata:
+  name: keda
+  namespace: openshift-keda
+spec:
+  watchNamespace: ""
+  operator:
+    logLevel: info
+  metricsServer:
+    logLevel: "0"

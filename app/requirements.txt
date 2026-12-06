@@ -1,0 +1,8 @@
+flask==3.0.3
+gunicorn==23.0.0
+psycopg[binary]==3.2.3
+boto3==1.35.76
+prometheus-client==0.21.1
+pdf2docx==0.5.8
+PyMuPDF==1.24.14
+pillow==11.0.0

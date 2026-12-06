@@ -1,0 +1,14 @@
+# Grafana of one environment, in the namespace <env>-monitoring:
+# metrics of the application (Thanos querier, tenancy port) + RDS and SQS (CloudWatch).
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - operator.yaml
+  - thanos-reader.yaml
+  - grafana.yaml
+  - datasources.yaml
+  - dashboard.yaml
+labels:
+  - pairs:
+      app.kubernetes.io/part-of: file-converter
+      app.kubernetes.io/managed-by: argocd

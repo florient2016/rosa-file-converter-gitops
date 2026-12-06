@@ -1,0 +1,14 @@
+# Grafana (namespace <env>-monitoring) reads the metrics of this namespace
+# through the Thanos tenancy port with the token of grafana-thanos.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: grafana-thanos-view
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: view
+subjects:
+  - kind: ServiceAccount
+    name: grafana-thanos
+    namespace: MONITORING_NAMESPACE_SET_BY_OVERLAY

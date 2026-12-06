@@ -1,0 +1,22 @@
+# Identity of the pipeline pods. The overlay adds the IAM role
+# (<env>-cd-pipeline: push to the ECR repository of the environment only).
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: ci-builder
+  annotations:
+    eks.amazonaws.com/sts-regional-endpoints: "true"
+---
+# buildah builds images without a Docker daemon; it needs the SCC prepared
+# by OpenShift Pipelines for that ("pipelines-scc").
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: ci-builder-pipelines-scc
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: pipelines-scc-clusterrole
+subjects:
+  - kind: ServiceAccount
+    name: ci-builder

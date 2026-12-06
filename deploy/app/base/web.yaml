@@ -1,0 +1,103 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: file-converter-web
+  labels:
+    app: file-converter
+    component: web
+spec:
+  # No "replicas" here: the HorizontalPodAutoscaler owns the number of pods
+  # (otherwise Argo CD and the HPA would fight over it).
+  revisionHistoryLimit: 5
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 0          # never fewer pods than needed during a deployment
+      maxSurge: 1
+  selector:
+    matchLabels:
+      app: file-converter
+      component: web
+  template:
+    metadata:
+      labels:
+        app: file-converter
+        component: web
+    spec:
+      serviceAccountName: file-converter-web
+      terminationGracePeriodSeconds: 40
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      # Spread the pods over the availability zones, then over the nodes.
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: topology.kubernetes.io/zone
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels: { app: file-converter, component: web }
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels: { app: file-converter, component: web }
+      containers:
+        - name: web
+          image: file-converter      # replaced by the overlay (ECR repository + tag)
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: http
+              containerPort: 8080
+          envFrom:
+            - configMapRef:
+                name: file-converter
+          # Readiness only checks the pod itself. A probe that checks RDS would
+          # take every pod out of the router at the same time during a database
+          # failover: the dependencies are watched by metrics and alerts instead.
+          readinessProbe:
+            httpGet: { path: /readyz, port: http }
+            periodSeconds: 10
+            timeoutSeconds: 3
+          livenessProbe:
+            httpGet: { path: /healthz, port: http }
+            initialDelaySeconds: 10
+            periodSeconds: 20
+            timeoutSeconds: 3
+            failureThreshold: 3
+          lifecycle:
+            preStop:
+              # Leave the router time to remove the pod before gunicorn stops.
+              exec:
+                command: ["sleep", "5"]
+          resources:
+            requests: { cpu: 100m, memory: 256Mi }
+            limits: { cpu: "1", memory: 512Mi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: tmp
+          emptyDir:
+            sizeLimit: 512Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: file-converter-web
+  labels:
+    app: file-converter
+    component: web
+spec:
+  selector:
+    app: file-converter
+    component: web
+  ports:
+    - name: http
+      port: 8080
+      targetPort: http

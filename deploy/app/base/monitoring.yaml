@@ -1,0 +1,28 @@
+# User workload monitoring (enabled by default on ROSA) scrapes both components.
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: file-converter-web
+spec:
+  selector:
+    matchLabels:
+      app: file-converter
+      component: web
+  endpoints:
+    - port: http
+      path: /metrics
+      interval: 30s
+---
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: file-converter-worker
+spec:
+  selector:
+    matchLabels:
+      app: file-converter
+      component: worker
+  endpoints:
+    - port: metrics
+      path: /metrics
+      interval: 30s

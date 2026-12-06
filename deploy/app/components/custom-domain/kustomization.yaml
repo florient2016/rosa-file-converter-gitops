@@ -1,0 +1,8 @@
+# Public name in your own domain + Let's Encrypt certificate.
+# Included by the overlay only when BASE_DOMAIN is set in config/common.env.
+apiVersion: kustomize.config.k8s.io/v1alpha1
+kind: Component
+resources:
+  - cert-manager-identity.yaml
+  - issuer.yaml
+  - ingress.yaml

@@ -1,0 +1,62 @@
+{
+  "environment": {
+    "value": "prod"
+  },
+  "vpc_id": {
+    "value": "vpc-0123456789abcdef0"
+  },
+  "rds_endpoint": {
+    "value": "prod-infra-postgres.abcdefghijkl.eu-west-3.rds.amazonaws.com"
+  },
+  "rds_port": {
+    "value": 5432
+  },
+  "rds_db_name": {
+    "value": "appdb"
+  },
+  "rds_identifier": {
+    "value": "prod-infra-postgres"
+  },
+  "rds_multi_az": {
+    "value": true
+  },
+  "rds_master_secret_arn": {
+    "value": "arn:aws:secretsmanager:eu-west-3:111122223333:secret:rds!db-00000000-0000-0000-0000-000000000000-AbCdEf"
+  },
+  "rds_subnet_group": {
+    "value": "prod-infra-db"
+  },
+  "rds_security_group_id": {
+    "value": "sg-0123456789abcdef0"
+  },
+  "rds_parameter_group": {
+    "value": "prod-infra-pg16"
+  },
+  "app_bucket_name": {
+    "value": "prod-infra-appdata-111122223333"
+  },
+  "app_bucket_arn": {
+    "value": "arn:aws:s3:::prod-infra-appdata-111122223333"
+  },
+  "queue_url": {
+    "value": "https://sqs.eu-west-3.amazonaws.com/111122223333/prod-infra-conversions"
+  },
+  "queue_arn": {
+    "value": "arn:aws:sqs:eu-west-3:111122223333:prod-infra-conversions"
+  },
+  "dlq_url": {
+    "value": "https://sqs.eu-west-3.amazonaws.com/111122223333/prod-infra-conversions-dlq"
+  },
+  "dlq_arn": {
+    "value": "arn:aws:sqs:eu-west-3:111122223333:prod-infra-conversions-dlq"
+  },
+  "queue_visibility_timeout": {
+    "value": 300
+  },
+  "queue_max_receives": {
+    "value": 3
+  },
+  "bastion_instance_id": {
+    "value": "i-0123456789abcdef0"
+  }
+}

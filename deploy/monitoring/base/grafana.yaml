@@ -1,0 +1,38 @@
+apiVersion: grafana.integreatly.org/v1beta1
+kind: Grafana
+metadata:
+  name: grafana
+  labels:
+    dashboards: grafana
+  annotations:
+    argocd.argoproj.io/sync-options: SkipDryRunOnMissingResource=true
+spec:
+  config:
+    log:
+      mode: console
+    auth:
+      disable_login_form: "false"
+    users:
+      allow_sign_up: "false"
+  serviceAccount:
+    metadata:
+      annotations:
+        # STS web identity for the CloudWatch datasource: no access key.
+        eks.amazonaws.com/role-arn: ROLE_SET_BY_OVERLAY
+        eks.amazonaws.com/sts-regional-endpoints: "true"
+  route:
+    spec:
+      tls:
+        termination: edge
+        insecureEdgeTerminationPolicy: Redirect
+  deployment:
+    spec:
+      template:
+        spec:
+          containers:
+            - name: grafana
+              env:
+                - name: AWS_REGION
+                  value: REGION_SET_BY_OVERLAY
+                - name: GF_AWS_ALLOWED_AUTH_PROVIDERS
+                  value: default

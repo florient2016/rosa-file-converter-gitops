@@ -1,0 +1,32 @@
+{
+  "ecr_repository_url": {
+    "value": "111122223333.dkr.ecr.eu-west-3.amazonaws.com/uat/file-converter"
+  },
+  "ecr_repository_name": {
+    "value": "uat/file-converter"
+  },
+  "ecr_registry": {
+    "value": "111122223333.dkr.ecr.eu-west-3.amazonaws.com"
+  },
+  "web_role_arn": {
+    "value": "arn:aws:iam::111122223333:role/uat-cd-file-converter-web"
+  },
+  "worker_role_arn": {
+    "value": "arn:aws:iam::111122223333:role/uat-cd-file-converter-worker"
+  },
+  "grafana_role_arn": {
+    "value": "arn:aws:iam::111122223333:role/uat-cd-grafana-cloudwatch"
+  },
+  "pipeline_role_arn": {
+    "value": ""
+  },
+  "app_namespace": {
+    "value": "uat-app"
+  },
+  "monitoring_namespace": {
+    "value": "uat-monitoring"
+  },
+  "cicd_namespace": {
+    "value": "uat-cicd"
+  }
+}

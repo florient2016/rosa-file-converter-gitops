@@ -1,0 +1,22 @@
+apiVersion: cert-manager.io/v1
+kind: Issuer
+metadata:
+  name: letsencrypt
+  annotations:
+    argocd.argoproj.io/sync-options: SkipDryRunOnMissingResource=true
+spec:
+  acme:
+    server: https://acme-staging-v02.api.letsencrypt.org/directory   # overlay: staging or production
+    email: EMAIL_SET_BY_OVERLAY
+    privateKeySecretRef:
+      name: letsencrypt-account-key
+    solvers:
+      - dns01:
+          route53:
+            region: REGION_SET_BY_OVERLAY
+            hostedZoneID: ZONE_SET_BY_OVERLAY
+            role: ROLE_SET_BY_OVERLAY
+            auth:
+              kubernetes:
+                serviceAccountRef:
+                  name: cert-manager-route53

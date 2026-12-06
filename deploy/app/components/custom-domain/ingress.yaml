@@ -1,0 +1,26 @@
+# OpenShift turns this Ingress into a Route automatically, and cert-manager
+# (annotation cert-manager.io/issuer) creates and renews the certificate in
+# the Secret file-converter-tls used by that Route.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: file-converter-public
+  annotations:
+    cert-manager.io/issuer: letsencrypt
+    route.openshift.io/termination: edge
+    haproxy.router.openshift.io/timeout: 120s
+spec:
+  tls:
+    - hosts: [HOST_SET_BY_OVERLAY]
+      secretName: file-converter-tls
+  rules:
+    - host: HOST_SET_BY_OVERLAY
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: file-converter-web
+                port:
+                  name: http

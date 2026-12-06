@@ -1,0 +1,20 @@
+# Terraform
+**/.terraform/*
+*.tfstate
+*.tfstate.*
+terraform.tfstate.d/
+*.tfplan
+crash.log
+override.tf
+*_override.tf
+.terraform.lock.hcl
+# Local config and generated files (account specific data)
+config/*.env
+.generated/
+*.auto.tfvars.json
+# Python
+__pycache__/
+*.pyc
+.venv/
+.pytest_cache/
+.ruff_cache/

@@ -1,0 +1,23 @@
+# Grafana Operator (community catalog), limited to this namespace.
+# Sync wave -2: installed before the Grafana objects that need its CRDs.
+apiVersion: operators.coreos.com/v1
+kind: OperatorGroup
+metadata:
+  name: grafana-operator
+  annotations:
+    argocd.argoproj.io/sync-wave: "-2"
+spec:
+  targetNamespaces: [NAMESPACE_SET_BY_OVERLAY]
+---
+apiVersion: operators.coreos.com/v1alpha1
+kind: Subscription
+metadata:
+  name: grafana-operator
+  annotations:
+    argocd.argoproj.io/sync-wave: "-2"
+spec:
+  name: grafana-operator
+  channel: v5
+  source: community-operators
+  sourceNamespace: openshift-marketplace
+  installPlanApproval: Automatic

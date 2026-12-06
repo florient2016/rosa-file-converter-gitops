@@ -1,0 +1,96 @@
+apiVersion: tekton.dev/v1
+kind: Pipeline
+metadata:
+  name: file-converter-ci
+spec:
+  params:
+    - name: git-url
+      type: string
+    - name: git-revision
+      type: string
+      default: main
+    - name: git-branch
+      type: string
+      default: main
+    - name: image-repository
+      type: string
+      description: ECR repository of the environment, e.g. <account>.dkr.ecr.<region>.amazonaws.com/dev/file-converter
+    - name: overlay
+      type: string
+      default: deploy/app/overlays/dev
+    - name: max-critical
+      type: string
+      default: "0"
+  workspaces:
+    - name: shared          # PVC created for each run (volumeClaimTemplate)
+  tasks:
+    - name: fetch-source
+      taskRef:
+        resolver: cluster
+        params:
+          - { name: kind, value: task }
+          - { name: name, value: git-clone }
+          - { name: namespace, value: openshift-pipelines }
+      params:
+        - { name: URL, value: $(params.git-url) }
+        - { name: REVISION, value: $(params.git-revision) }
+      workspaces:
+        - { name: output, workspace: shared, subPath: source }
+
+    - name: unit-tests
+      runAfter: [fetch-source]
+      taskRef:
+        name: unit-tests
+      workspaces:
+        - { name: source, workspace: shared, subPath: source }
+
+    - name: ecr-prepare
+      runAfter: [unit-tests]
+      taskRef:
+        name: ecr-prepare
+      params:
+        - { name: repository-url, value: $(params.image-repository) }
+        - { name: commit, value: $(tasks.fetch-source.results.COMMIT) }
+      workspaces:
+        - { name: dockerconfig, workspace: shared, subPath: dockerconfig }
+
+    - name: build-push
+      runAfter: [ecr-prepare]
+      when:
+        - input: $(tasks.ecr-prepare.results.exists)
+          operator: in
+          values: ["false"]
+      taskRef:
+        resolver: cluster
+        params:
+          - { name: kind, value: task }
+          - { name: name, value: buildah }
+          - { name: namespace, value: openshift-pipelines }
+      params:
+        - { name: IMAGE, value: "$(params.image-repository):$(tasks.ecr-prepare.results.tag)" }
+        - { name: CONTEXT, value: app }
+        - { name: DOCKERFILE, value: app/Containerfile }
+        - { name: FORMAT, value: docker }
+        - { name: BUILD_EXTRA_ARGS, value: "--build-arg APP_VERSION=$(tasks.ecr-prepare.results.tag)" }
+      workspaces:
+        - { name: source, workspace: shared, subPath: source }
+        - { name: dockerconfig, workspace: shared, subPath: dockerconfig }
+
+    - name: scan-gate
+      runAfter: [build-push]
+      taskRef:
+        name: ecr-scan-gate
+      params:
+        - { name: repository-url, value: $(params.image-repository) }
+        - { name: tag, value: $(tasks.ecr-prepare.results.tag) }
+        - { name: max-critical, value: $(params.max-critical) }
+
+    - name: update-gitops
+      runAfter: [scan-gate]
+      taskRef:
+        name: update-gitops
+      params:
+        - { name: git-url, value: $(params.git-url) }
+        - { name: git-branch, value: $(params.git-branch) }
+        - { name: overlay, value: $(params.overlay) }
+        - { name: tag, value: $(tasks.ecr-prepare.results.tag) }

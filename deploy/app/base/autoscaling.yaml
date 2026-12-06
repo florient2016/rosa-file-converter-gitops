@@ -1,0 +1,65 @@
+# Web front: classic HPA on CPU. Min / max are set by the overlay.
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: file-converter-web
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: file-converter-web
+  minReplicas: 1
+  maxReplicas: 2
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: 70
+---
+# Workers: KEDA (Custom Metrics Autoscaler) reads the queue depth published
+# by the web front in Prometheus, and creates the HPA itself.
+apiVersion: keda.sh/v1alpha1
+kind: ScaledObject
+metadata:
+  name: file-converter-worker
+  annotations:
+    argocd.argoproj.io/sync-options: SkipDryRunOnMissingResource=true
+spec:
+  scaleTargetRef:
+    name: file-converter-worker
+  minReplicaCount: 0
+  maxReplicaCount: 3
+  pollingInterval: 15
+  cooldownPeriod: 300            # 5 minutes without messages before going back to the minimum
+  advanced:
+    horizontalPodAutoscalerConfig:
+      behavior:
+        scaleUp:
+          stabilizationWindowSeconds: 0
+          policies:
+            - type: Pods
+              value: 4
+              periodSeconds: 30
+        scaleDown:
+          stabilizationWindowSeconds: 300
+          policies:
+            - type: Pods
+              value: 1
+              periodSeconds: 60
+  triggers:
+    - type: prometheus
+      metadata:
+        # Port 9092 = "tenancy" port of the Thanos querier: the query only sees
+        # the namespace given below, with the rights of the token (view).
+        serverAddress: https://thanos-querier.openshift-monitoring.svc.cluster.local:9092
+        namespace: NAMESPACE_SET_BY_OVERLAY
+        # Messages waiting + messages being converted. max() because every web pod publishes the same value.
+        query: sum(max by (state) (converter_queue_messages{queue="main"}))
+        threshold: "2"            # messages per worker (overlay)
+        activationThreshold: "0"  # from 0 to 1 worker as soon as there is one message
+        ignoreNullValues: "true"
+        authModes: bearer
+      authenticationRef:
+        name: keda-thanos

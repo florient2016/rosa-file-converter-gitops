@@ -1,0 +1,37 @@
+# file-converter: one image, two roles.
+#   web front : gunicorn app:app           (default command)
+#   worker    : python worker.py           (command set in the worker Deployment)
+#
+# Debian base because LibreOffice is not in the free UBI repositories.
+# The image stays OpenShift friendly: any random UID in group 0 can run it.
+FROM docker.io/library/python:3.11-slim-bookworm
+
+ARG APP_VERSION=dev
+LABEL org.opencontainers.image.title="file-converter" \
+      org.opencontainers.image.description="File conversion app: web front + SQS workers (ROSA production labs)" \
+      org.opencontainers.image.version="${APP_VERSION}"
+
+# apt-get upgrade pulls the Debian security fixes: the CI pipeline fails the
+# build if the ECR scan finds CRITICAL vulnerabilities.
+RUN apt-get update \
+ && apt-get upgrade -y \
+ && apt-get install -y --no-install-recommends \
+      libreoffice-writer-nogui libreoffice-calc-nogui libreoffice-impress-nogui \
+      fonts-dejavu-core fonts-liberation2 fonts-crosextra-carlito fonts-crosextra-caladea \
+ && apt-get clean && rm -rf /var/lib/apt/lists/*
+
+WORKDIR /opt/app
+COPY requirements.txt .
+RUN pip install --no-cache-dir -r requirements.txt
+COPY app.py worker.py common.py jobs.py converters.py ./
+COPY templates/ templates/
+
+# HOME must be writable for LibreOffice: give it to group 0.
+ENV HOME=/opt/app/home PYTHONUNBUFFERED=1 APP_VERSION=${APP_VERSION}
+RUN mkdir -p "$HOME" && chgrp -R 0 /opt/app && chmod -R g=u /opt/app
+USER 1001
+
+EXPOSE 8080 9090
+# The front only stores files and sends messages: short requests, 60 s timeout is plenty.
+# One process with threads keeps the Prometheus counters in a single registry.
+CMD ["gunicorn", "--bind", "0.0.0.0:8080", "--workers", "1", "--threads", "8", "--timeout", "60", "--graceful-timeout", "30", "--access-logfile", "-", "app:app"]

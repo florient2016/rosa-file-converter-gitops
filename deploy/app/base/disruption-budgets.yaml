@@ -1,0 +1,22 @@
+# Node drains (upgrades of ROSA, node replacement) evict at most one pod at a time.
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: file-converter-web
+spec:
+  maxUnavailable: 1
+  selector:
+    matchLabels:
+      app: file-converter
+      component: web
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: file-converter-worker
+spec:
+  maxUnavailable: 1
+  selector:
+    matchLabels:
+      app: file-converter
+      component: worker

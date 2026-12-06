@@ -1,0 +1,147 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Convertisseur de fichiers</title>
+<style>
+  :root { --bg:#f6f7f9; --card:#fff; --ink:#1d2330; --muted:#667085; --line:#e4e7ec; --accent:#c8102e; --ok:#12805c; --ko:#b42318; }
+  * { box-sizing: border-box; }
+  body { margin:0; font:16px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; background:var(--bg); color:var(--ink); }
+  main { max-width: 860px; margin: 0 auto; padding: 32px 20px 64px; }
+  h1 { font-size: 1.6rem; margin: 0 0 4px; }
+  .sub { color: var(--muted); margin: 0 0 24px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 24px; margin-bottom: 24px; }
+  #drop { border: 2px dashed var(--line); border-radius: 10px; padding: 32px; text-align: center; cursor: pointer; transition: .15s; }
+  #drop.over { border-color: var(--accent); background: #fff5f6; }
+  #drop strong { display:block; font-size: 1.05rem; }
+  #drop span { color: var(--muted); font-size: .9rem; }
+  .row { display:flex; gap:12px; align-items:center; margin-top: 16px; flex-wrap: wrap; }
+  select, button { font: inherit; padding: 10px 14px; border-radius: 8px; border: 1px solid var(--line); background: #fff; }
+  button { background: var(--accent); color: #fff; border: 0; cursor: pointer; font-weight: 600; }
+  button:disabled { opacity: .5; cursor: not-allowed; }
+  #msg { margin-top: 16px; min-height: 1.5em; }
+  .ok { color: var(--ok); } .ko { color: var(--ko); }
+  a.dl { color: var(--accent); font-weight: 600; }
+  table { width:100%; border-collapse: collapse; font-size: .92rem; }
+  th, td { text-align:left; padding: 8px 6px; border-bottom: 1px solid var(--line); }
+  th { color: var(--muted); font-weight: 600; }
+  .tag { font-family: ui-monospace, monospace; font-size: .85rem; }
+  footer { color: var(--muted); font-size: .8rem; }
+  .env { display:inline-block; margin-left:8px; padding:2px 10px; border-radius:999px; font-size:.8rem; font-weight:600; vertical-align:middle; color:#fff; }
+  .env-dev { background:#2e7d32; } .env-uat { background:#b26a00; } .env-prod { background:#c8102e; }
+  .wait { color: var(--muted); }
+</style>
+</head>
+<body>
+<main>
+  <h1>Convertisseur de fichiers <span class="env env-{{ env }}">{{ env }}</span></h1>
+  <p class="sub">PDF vers Word, Word vers PDF, Excel, PowerPoint, images&hellip; Taille max : {{ max_mb }} Mo.</p>
+
+  <section class="card">
+    <input type="file" id="file" hidden>
+    <div id="drop" tabindex="0">
+      <strong id="dropTitle">Glissez un fichier ici ou cliquez pour choisir</strong>
+      <span id="dropHint">Formats acceptés : {{ conversions.keys()|sort|join(", ") }}</span>
+    </div>
+    <div class="row">
+      <label for="target">Convertir en</label>
+      <select id="target" disabled><option>choisissez d'abord un fichier</option></select>
+      <button id="go" disabled>Convertir</button>
+    </div>
+    <div id="msg" aria-live="polite"></div>
+  </section>
+
+  <section class="card">
+    <h2 style="margin-top:0;font-size:1.1rem">Historique (base PostgreSQL RDS)</h2>
+    <table>
+      <thead><tr><th>Date</th><th>Fichier</th><th>Conversion</th><th>Durée</th><th>Résultat</th></tr></thead>
+      <tbody id="history"><tr><td colspan="5">Chargement&hellip;</td></tr></tbody>
+    </table>
+  </section>
+  <footer>Environnement <span class="tag">{{ env }}</span>, version <span class="tag">{{ version }}</span>, page servie par le pod <span class="tag">{{ pod }}</span>. Les conversions sont faites par des workers séparés (file SQS).</footer>
+</main>
+<script>
+const CONVERSIONS = {{ conversions|tojson }};
+const $ = (id) => document.getElementById(id);
+let chosen = null;
+
+function ext(name) { const i = name.lastIndexOf("."); return i < 0 ? "" : name.slice(i + 1).toLowerCase(); }
+function esc(s) { return String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c])); }
+function size(n) { return n == null ? "" : n < 1024 * 1024 ? (n / 1024).toFixed(0) + " Ko" : (n / 1048576).toFixed(1) + " Mo"; }
+
+function pick(file) {
+  chosen = file;
+  const targets = CONVERSIONS[ext(file.name)];
+  $("dropTitle").textContent = file.name + " (" + size(file.size) + ")";
+  $("msg").textContent = "";
+  if (!targets) {
+    $("target").innerHTML = "<option>format non pris en charge</option>";
+    $("target").disabled = $("go").disabled = true;
+    $("msg").innerHTML = '<span class="ko">Le format .' + esc(ext(file.name)) + " n'est pas pris en charge.</span>";
+    return;
+  }
+  $("target").innerHTML = targets.map(t => '<option value="' + t + '">' + (t === "png" && ext(file.name) === "pdf" ? "png (une image par page, .zip)" : t) + "</option>").join("");
+  $("target").disabled = $("go").disabled = false;
+}
+
+$("drop").onclick = () => $("file").click();
+$("drop").onkeydown = (e) => { if (e.key === "Enter" || e.key === " ") $("file").click(); };
+$("file").onchange = () => $("file").files[0] && pick($("file").files[0]);
+["dragenter", "dragover"].forEach(ev => $("drop").addEventListener(ev, e => { e.preventDefault(); $("drop").classList.add("over"); }));
+["dragleave", "drop"].forEach(ev => $("drop").addEventListener(ev, e => { e.preventDefault(); $("drop").classList.remove("over"); }));
+$("drop").addEventListener("drop", e => e.dataTransfer.files[0] && pick(e.dataTransfer.files[0]));
+
+const STATUS_FR = { queued: "en file d'attente", running: "conversion en cours", done: "terminé", failed: "échec" };
+const sleep = (ms) => new Promise(r => setTimeout(r, ms));
+
+// The server answers 202 right away; the browser then follows the status.
+async function follow(statusUrl) {
+  for (let i = 0; i < 300; i++) {
+    const c = await (await fetch(statusUrl.slice(1))).json();
+    if (c.status === "done") return c;
+    if (c.status === "failed") throw new Error(c.error || "échec");
+    $("msg").innerHTML = '<span class="wait">' + STATUS_FR[c.status] + (c.attempts > 1 ? " (essai " + c.attempts + ")" : "") + "&hellip;</span>";
+    await sleep(i < 10 ? 1000 : 3000);
+  }
+  throw new Error("toujours pas terminé après plusieurs minutes, regardez l'historique plus tard");
+}
+
+$("go").onclick = async () => {
+  const fd = new FormData();
+  fd.append("file", chosen);
+  fd.append("target", $("target").value);
+  $("go").disabled = true;
+  $("msg").textContent = "Envoi du fichier…";
+  try {
+    const r = await fetch("convert", { method: "POST", body: fd });
+    const j = await r.json().catch(() => ({ error: "réponse illisible (HTTP " + r.status + ")" }));
+    if (r.status !== 202) throw new Error(j.error);
+    loadHistory();
+    const c = await follow(j.status_url);
+    $("msg").innerHTML = '<span class="ok">Terminé en ' + (c.duration_ms / 1000).toFixed(1) + ' s.</span> <a class="dl" href="' + c.download_url.slice(1) + '">Télécharger ' + esc(c.result_name) + "</a>";
+  } catch (e) {
+    $("msg").innerHTML = '<span class="ko">Échec : ' + esc(e.message) + "</span>";
+  }
+  $("go").disabled = false;
+  loadHistory();
+};
+
+async function loadHistory() {
+  try {
+    const rows = await (await fetch("conversions")).json();
+    $("history").innerHTML = rows.length ? rows.map(c =>
+      "<tr><td>" + new Date(c.created_at).toLocaleString("fr-FR") + "</td><td>" + esc(c.original_name) + " <small>(" + size(c.size_in) + ")</small></td>" +
+      '<td class="tag">' + esc(c.source_format) + " → " + esc(c.target_format) + "</td><td>" + (c.duration_ms == null ? "" : (c.duration_ms / 1000).toFixed(1) + " s") + "</td><td>" +
+      (c.status === "done" ? '<a class="dl" href="' + c.download_url.slice(1) + '">télécharger</a>'
+        : c.status === "failed" ? '<span class="ko" title="' + esc(c.error) + '">échec</span>'
+        : '<span class="wait">' + STATUS_FR[c.status] + "</span>") + "</td></tr>"
+    ).join("") : '<tr><td colspan="5">Aucune conversion pour l\'instant.</td></tr>';
+  } catch (e) {
+    $("history").innerHTML = '<tr><td colspan="5" class="ko">Historique indisponible</td></tr>';
+  }
+}
+loadHistory();
+</script>
+</body>
+</html>

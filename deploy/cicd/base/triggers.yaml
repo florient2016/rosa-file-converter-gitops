@@ -1,0 +1,96 @@
+# GitHub webhook -> Route -> EventListener -> PipelineRun.
+# The webhook secret (Secret github-webhook-secret) is created by
+# scripts/40-gitops.sh, never stored in Git.
+apiVersion: triggers.tekton.dev/v1beta1
+kind: TriggerBinding
+metadata:
+  name: github-push
+spec:
+  params:
+    - name: git-url
+      value: $(body.repository.clone_url)
+    - name: git-revision
+      value: $(body.after)
+---
+apiVersion: triggers.tekton.dev/v1beta1
+kind: TriggerTemplate
+metadata:
+  name: file-converter-ci
+spec:
+  params:
+    - name: git-url
+    - name: git-revision
+  resourcetemplates:
+    - apiVersion: tekton.dev/v1
+      kind: PipelineRun
+      metadata:
+        generateName: file-converter-ci-
+      spec:
+        pipelineRef:
+          name: file-converter-ci
+        taskRunTemplate:
+          serviceAccountName: ci-builder
+        params:
+          - name: git-url
+            value: $(tt.params.git-url)
+          - name: git-revision
+            value: $(tt.params.git-revision)
+          - name: git-branch
+            value: BRANCH_SET_BY_OVERLAY
+          - name: image-repository
+            value: IMAGE_REPOSITORY_SET_BY_OVERLAY
+          - name: overlay
+            value: deploy/app/overlays/dev
+          - name: max-critical
+            value: MAX_CRITICAL_SET_BY_OVERLAY
+        workspaces:
+          - name: shared
+            volumeClaimTemplate:
+              spec:
+                accessModes: [ReadWriteOnce]
+                resources:
+                  requests:
+                    storage: 2Gi
+---
+apiVersion: triggers.tekton.dev/v1beta1
+kind: EventListener
+metadata:
+  name: file-converter-github
+spec:
+  serviceAccountName: pipeline      # created by OpenShift Pipelines in every namespace
+  triggers:
+    - name: push-on-branch
+      interceptors:
+        - ref:
+            name: github
+          params:
+            - name: secretRef
+              value:
+                secretName: github-webhook-secret
+                secretKey: secret
+            - name: eventTypes
+              value: [push]
+        - ref:
+            name: cel
+          params:
+            - name: filter
+              # Only the watched branch, and not the commits written by the pipeline itself.
+              value: body.ref == 'refs/heads/BRANCH_SET_BY_OVERLAY' && !body.head_commit.message.contains('[skip ci]')
+      bindings:
+        - ref: github-push
+      template:
+        ref: file-converter-ci
+---
+apiVersion: route.openshift.io/v1
+kind: Route
+metadata:
+  name: file-converter-github-webhook
+spec:
+  to:
+    kind: Service
+    name: el-file-converter-github
+  port:
+    targetPort: http-listener
+  tls:
+    termination: edge
+    insecureEdgeTerminationPolicy: Redirect
