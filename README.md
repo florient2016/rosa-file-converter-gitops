@@ -1,4 +1,4 @@
-# Lab 2 ROSA : CI/CD GitOps et haute disponibilité du convertisseur de fichiers
+# ROSA : CI/CD GitOps et haute disponibilité du convertisseur de fichiers
 
 Suite du lab 1 (convertisseur de fichiers sur **ROSA HCP** avec RDS, S3, ECR et Grafana).
 L'application passe « en production » pour une équipe : elle doit **se déployer toute seule à
